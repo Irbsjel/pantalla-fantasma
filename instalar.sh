@@ -32,9 +32,9 @@ case "$1" in
       echo "VNC_ESCUCHA=$M1_IP" > "$C/vnc.env"
     fi
     SERVICIOS="fantasma-borde@m1 fantasma-cursor fantasma-entrada-m1 fantasma-monitor
-               fantasma-vnc fantasma-director fantasma-portapapeles@m1 fantasma-xfwm4"
+               fantasma-vnc fantasma-director fantasma-portapapeles@m1 fantasma-xfwm4 fantasma-audio-m1"
     UNIDADES="fantasma-borde@ fantasma-cursor fantasma-entrada-m1 fantasma-monitor fantasma-vnc
-              fantasma-director fantasma-portapapeles@ fantasma-xfwm4 fantasma-vigia-vnc"
+              fantasma-director fantasma-portapapeles@ fantasma-xfwm4 fantasma-vigia-vnc fantasma-audio-m1"
     unidad fantasma-vigia-vnc.timer
     # GDK y Chromium ignoran el monitor fantasma por estar «disconnected»: shim en LD_PRELOAD.
     # Se compila a un archivo nuevo y se renombra: xfwm4 y las apps lo tienen cargado.
@@ -55,9 +55,10 @@ XS
   m2)
     echo 'FANTASMA_ARGS=--nombre M2 --lado left' > "$C/m2.env"
     : > "$C/cursor.env"
-    SERVICIOS="fantasma-borde@m2 fantasma-cursor fantasma-entrada-m2 fantasma-vista fantasma-portapapeles@m2"
+    SERVICIOS="fantasma-borde@m2 fantasma-cursor fantasma-entrada-m2 fantasma-vista fantasma-portapapeles@m2
+               fantasma-audio-m2"
     UNIDADES="fantasma-borde@ fantasma-cursor fantasma-entrada-m2 fantasma-vista fantasma-portapapeles@
-              fantasma-compositor"
+              fantasma-compositor fantasma-audio-m2"
     ;;
   *) echo "uso: $0 m1|m2"; exit 2 ;;
 esac

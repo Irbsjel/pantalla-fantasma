@@ -1,0 +1,12 @@
+[Unit]
+Description=M2: recibe el audio de las ventanas de M1 que están en su pantalla
+After=pipewire-pulse.service
+
+[Service]
+ExecStart=@REPO@/audio-receptor
+ExecStopPost=-/bin/sh -c 'pactl list short modules | grep module-native-protocol-tcp | grep port=4713 | cut -f1 | xargs -r -n1 pactl unload-module'
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

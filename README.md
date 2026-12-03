@@ -51,6 +51,7 @@ Lo nuevo es juntarlas de modo que M2 **no pierda su escritorio**:
 | `vista_extension.py` | M2 | visor VNC a pantalla completa, siempre encima, recortado con XShape; inyecta la entrada que manda el director |
 | `entrada_unica.py` | ambas | M2 desacopla su mouse/teclado (`xinput float`) y los manda crudos (XI2) a M1, que los inyecta; si algo cae, M2 los recupera en segundos |
 | `portapapeles.py` | ambas | portapapeles de texto en los dos sentidos |
+| `audio_sigue.py` / `audio-receptor` | M1 / M2 | el audio de cada app suena donde está su ventana: en el fantasma, por las bocinas de M2 (túnel PulseAudio por la VPN) |
 | `fantasma.py` | ambas | franja en el borde: archivos soltados ahí se copian a la otra máquina |
 | `cursor_grande.py` | ambas | el cursor crece al sacudir el mouse muy rápido (no al arrastrar) |
 | `shim/monitores_activos.c` | M1 | `LD_PRELOAD` para xfwm4 y las apps (Xlib y XCB) |
@@ -58,7 +59,7 @@ Lo nuevo es juntarlas de modo que M2 **no pierda su escritorio**:
 | `compositor-seguro` | M2 | compositor XRender de xfwm4 con guardia contra congelamientos |
 
 Puertos (TCP, en las IPs de `red.env`): 5904 VNC (M1), 5905 director→vista (M2),
-5906 entrada (M1), 5908 portapapeles (M2).
+5906 entrada (M1), 5908 portapapeles (M2), 4713 audio (M2).
 
 ## Requisitos
 
@@ -90,12 +91,19 @@ ancho de banda conviene `FANTASMA_VISOR_EXTRA` (Tight + JPEG, ver `red.env.ejemp
 | Configuración | Cuadros/s que llegan a M2 (contador a 60 Hz en el fantasma) |
 |---|---|
 | picom en M1 + x11vnc `-wait 8 -defer 8` | 3.5–4 |
-| sin compositor en M1 + `-wait 2 -defer 2 -nonap -threads` | ~26–29 |
+| sin compositor en M1 + `-wait 2 -defer 2 -nonap -threads` | ~30, pero el visor se cae ~1 vez/min |
+| sin compositor en M1 + `-wait 2 -defer 2 -nonap` (sin hilos) | 26–28, estable |
 
 x11vnc con picom: 1.6 actualizaciones/s; sin picom: 46. **M1 va sin compositor.**
 
 ## Trampas aprendidas
 
+- **x11vnc sin `-threads`**: con hilos manda a veces un rectángulo de tamaño negativo
+  (`Rect too big: 65535x65528`) que desconecta al visor, y con `-allow` se congela al rechazar
+  conexiones (quedan en CLOSE-WAIT). El filtrado por IP lo hace el firewall.
+- **Estado de cada segundo en `/run/user`**: en un disco lento escribirlo tardaba >3 s.
+- **Audio**: Brave reproduce desde un proceso hijo; la ventana se busca subiendo por los
+  procesos padre. Con varias ventanas de la app manda la que tuvo el foco al último.
 - **No usar `XFixesChangeCursorByName`** para agrandar cursores: las ventanas quedan apuntando
   al cursor de origen; al liberarlo quedan colgando (no se dibujan y x11vnc cae con señal 11).
   Si ya pasó: `systemd-run --user --unit=fantasma-cursores-sostener python3 sostener_cursores.py`.

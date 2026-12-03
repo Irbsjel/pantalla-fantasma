@@ -34,6 +34,7 @@ M2_IP = _C["M2_IP"]
 SALIDA_FANTASMA = _C.get("SALIDA_FANTASMA", "VGA-1")
 # Opcional: IP de M1 en la LAN para el video (ruta rápida sin cifrar, ver red.env.ejemplo).
 M1_IP_LAN = _C.get("M1_IP_LAN", "")
+LOCAL_W = int(_C.get("LOCAL_W", "1920"))  # ancho de la pantalla de M1; el fantasma empieza ahí
 CLAVE = _ruta("CLAVE", "~/.config/pantalla-fantasma/clave").read_text().strip()
 VNC_PASSWD_VISOR = str(_ruta("VNC_PASSWD_VISOR", "~/.config/pantalla-fantasma/visor.passwd"))
 

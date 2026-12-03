@@ -1,0 +1,14 @@
+[Unit]
+Description=M1: el audio de cada app suena donde está su ventana (fantasma = bocinas de M2)
+After=graphical-session.target pipewire-pulse.service
+
+[Service]
+Environment=DISPLAY=:0
+Environment=XAUTHORITY=%h/.Xauthority
+ExecStart=/usr/bin/python3 @REPO@/audio_sigue.py
+Restart=always
+RestartSec=3
+MemoryMax=120M
+
+[Install]
+WantedBy=default.target

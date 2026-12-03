@@ -1,0 +1,11 @@
+#!/bin/sh
+# M2: acepta el audio de M1 (túnel de PulseAudio) solo en su IP de la VPN y solo desde M1_IP.
+# Lo vuelve a cargar si PipeWire se reinicia o si al arrancar la IP de la VPN aún no existía.
+. "$HOME/.config/pantalla-fantasma/red.env"
+while :; do
+  if ! pactl list short modules 2>/dev/null | grep -q "module-native-protocol-tcp.*listen=$M2_IP "; then
+    pactl load-module module-native-protocol-tcp "listen=$M2_IP" port=4713 "auth-ip-acl=$M1_IP" >/dev/null 2>&1 &&
+      echo "receptor de audio listo en $M2_IP:4713 (solo $M1_IP)"
+  fi
+  sleep 10
+done

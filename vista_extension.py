@@ -159,13 +159,17 @@ class Vista:
 
     def asegurar_visor(self):
         while True:
+            if self.proc is not None and self.proc.poll() is not None:
+                log("el visor terminó con código", self.proc.returncode)
             if self.proc is None or self.proc.poll() is not None:
                 host = next((h for h in HOSTS_VNC if puerto_abierto(h, config.PUERTO_VNC)), None)
                 if not host:
                     time.sleep(2)
                     continue
-                self.proc = subprocess.Popen(VISOR + [f"{host}::{config.PUERTO_VNC}"],
-                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                config.VIVO.mkdir(parents=True, exist_ok=True)
+                with open(config.VIVO / "visor.log", "ab") as bitacora:  # en memoria: por qué se cierra
+                    self.proc = subprocess.Popen(VISOR + [f"{host}::{config.PUERTO_VNC}"],
+                                                 stdout=bitacora, stderr=bitacora)
                 self.vent_cache = ([], 0.0)
                 self.host_vnc, self.revisar_lan = host, time.time() + 60
                 log("visor arrancado", self.proc.pid, "por", host)
