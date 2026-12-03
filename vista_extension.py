@@ -9,7 +9,7 @@ le manda (cursor único, sin Barrier).
 * {"p": [x, y]} mueve el puntero de M2 (XTest) a donde está el cursor único; {"p": null}
   lo oculta (el cursor está en el laptop de M1). {"b"}/{"k"} se inyectan con XTest: el
   director solo los manda cuando el cursor está sobre algo de M2.
-* Mientras M1 está conectado escribe ~/.local/state/pantalla-fantasma/vista-ok cada segundo:
+* Mientras M1 está conectado escribe /run/user/UID/pantalla-fantasma/vista-ok cada segundo:
   entrada_unica.py (M2) solo desacopla el mouse/teclado de M2 si esto está vivo.
 """
 import ctypes as C
@@ -19,18 +19,20 @@ import socket
 import subprocess
 import threading
 import time
-from pathlib import Path
 
 import config  # noqa: E402
 
 CLAVE = config.CLAVE
 ESCUCHA = (config.M2_IP, config.PUERTO_DIRECTOR)
-SALUD = Path.home() / ".local/state/pantalla-fantasma/vista-ok"
+SALUD = config.VISTA_OK
 VISOR = ["xtigervncviewer", "-passwd", config.VNC_PASSWD_VISOR,
          "-FullScreen=1", "-ViewOnly=1", "-Shared=1", "-RemoteResize=0", "-AutoSelect=1",
          "-FullScreenSelectedMonitors=1", "-MenuKey=", "-AlertOnFatalError=0", "-ReconnectOnError=0",
-         "-DotWhenNoCursor=0", f"{config.M1_IP}::{config.PUERTO_VNC}"]
-VISOR[-1:-1] = os.environ.get("FANTASMA_VISOR_EXTRA", "").split()  # afinar sin tocar el código
+         "-DotWhenNoCursor=0"]
+VISOR += os.environ.get("FANTASMA_VISOR_EXTRA", "").split()  # afinar sin tocar el código
+# El video va primero por la LAN directa (sin el cifrado de la VPN: el doble de ancho de banda
+# y mucha menos CPU) y, si no responde, por la VPN.
+HOSTS_VNC = [h for h in (config.M1_IP_LAN, config.M1_IP) if h]
 RETRASO = 0.18  # la imagen VNC llega un poco después que la geometría
 
 
@@ -134,6 +136,7 @@ class Vista:
     def __init__(self):
         self.x = X11()
         self.proc = None
+        self.host_vnc, self.revisar_lan = None, 0.0
         self.rects = []
         self.p = None
         self.abajo = set()
@@ -157,14 +160,23 @@ class Vista:
     def asegurar_visor(self):
         while True:
             if self.proc is None or self.proc.poll() is not None:
-                if not puerto_abierto(config.M1_IP, config.PUERTO_VNC):
+                host = next((h for h in HOSTS_VNC if puerto_abierto(h, config.PUERTO_VNC)), None)
+                if not host:
                     time.sleep(2)
                     continue
-                self.proc = subprocess.Popen(VISOR, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self.proc = subprocess.Popen(VISOR + [f"{host}::{config.PUERTO_VNC}"],
+                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 self.vent_cache = ([], 0.0)
-                log("visor arrancado", self.proc.pid)
+                self.host_vnc, self.revisar_lan = host, time.time() + 60
+                log("visor arrancado", self.proc.pid, "por", host)
                 time.sleep(1.5)
                 self.cambio.set()
+            elif self.host_vnc != HOSTS_VNC[0] and time.time() > self.revisar_lan:
+                # Va por la VPN: si la LAN ya responde, se pasa a la ruta rápida.
+                self.revisar_lan = time.time() + 60
+                if puerto_abierto(HOSTS_VNC[0], config.PUERTO_VNC):
+                    log("la LAN ya responde: el video pasa a la ruta rápida")
+                    self.proc.terminate()
             time.sleep(1)
 
     # ---------- recorte ----------

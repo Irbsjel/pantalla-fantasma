@@ -3,6 +3,7 @@
 La escribe uno a mano a partir de red.env.ejemplo; instalar.sh la exige. Aquí no hay datos
 de ninguna máquina: IPs, usuarios, salidas de video y claves viven solo en ese archivo.
 """
+import os
 import sys
 from pathlib import Path
 
@@ -31,6 +32,8 @@ def _ruta(clave, defecto):
 M1_IP = _C["M1_IP"]
 M2_IP = _C["M2_IP"]
 SALIDA_FANTASMA = _C.get("SALIDA_FANTASMA", "VGA-1")
+# Opcional: IP de M1 en la LAN para el video (ruta rápida sin cifrar, ver red.env.ejemplo).
+M1_IP_LAN = _C.get("M1_IP_LAN", "")
 CLAVE = _ruta("CLAVE", "~/.config/pantalla-fantasma/clave").read_text().strip()
 VNC_PASSWD_VISOR = str(_ruta("VNC_PASSWD_VISOR", "~/.config/pantalla-fantasma/visor.passwd"))
 
@@ -38,3 +41,8 @@ PUERTO_VNC = 5904        # M1: x11vnc del fantasma
 PUERTO_DIRECTOR = 5905   # M2: vista + órdenes del director
 PUERTO_ENTRADA = 5906    # M1: mouse/teclado de M2
 PUERTO_PORTAPAPELES = 5908  # M2: portapapeles
+
+# Estado que cambia cada segundo: en memoria (/run/user), nunca en disco. En un disco lento o
+# dañado escribir ahí tardaba más de 3 s y M2 creía que la vista se había caído.
+VIVO = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "pantalla-fantasma"
+VISTA_OK = VIVO / "vista-ok"

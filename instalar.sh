@@ -22,6 +22,12 @@ case "$1" in
     echo "FANTASMA_ARGS=--nombre M1 --lado right --ssh $M2_SSH" > "$C/m1.env"
     # El cursor del fantasma lo dibuja M2: en M1 solo crece sobre su propia pantalla.
     echo "CURSOR_ARGS=--hasta-x $LOCAL_W" > "$C/cursor.env"
+    # x11vnc: con ruta rápida escucha en todas las interfaces pero solo acepta las IPs de M2.
+    if [ -n "${M1_IP_LAN:-}" ] && [ -n "${M2_IP_LAN:-}" ]; then
+      printf 'VNC_ESCUCHA=0.0.0.0\nVNC_PERMITIR=%s,%s\n' "$M2_IP" "$M2_IP_LAN" > "$C/vnc.env"
+    else
+      printf 'VNC_ESCUCHA=%s\nVNC_PERMITIR=%s\n' "$M1_IP" "$M2_IP" > "$C/vnc.env"
+    fi
     SERVICIOS="fantasma-borde@m1 fantasma-cursor fantasma-entrada-m1 fantasma-monitor
                fantasma-vnc fantasma-director fantasma-portapapeles@m1 fantasma-xfwm4"
     UNIDADES="fantasma-borde@ fantasma-cursor fantasma-entrada-m1 fantasma-monitor fantasma-vnc

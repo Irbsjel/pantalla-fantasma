@@ -290,7 +290,11 @@ class Cursor:
             self.vel += (inst - self.vel) * (1 - math.exp(-dt / 0.05))
         self.prev = (x, y, ahora)
         if self.args.hasta_x and x >= self.args.hasta_x:
+            # Al otro lado lo dibuja la otra máquina: se apaga en el acto, sin encogerse. Si
+            # siguiera visible unos cuadros, el director la tomaría por una ventana bajo el
+            # cursor y el clic no llegaría a M2.
             self.vel = 0.0
+            self.escala = 1.0
         # Arrastrando (barra de scroll, ventanas, selección) uno sabe dónde está el cursor:
         # ir rápido con un botón abajo no es buscarlo.
         if mods & ARRASTRE:

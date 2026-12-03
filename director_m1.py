@@ -100,6 +100,9 @@ class Arbol:
         self.a_cm = self.x.XInternAtom(self.dpy, b"_NET_WM_CM_S0", 0)
         self.x.XGetSelectionOwner.restype = C.c_ulong
         self.x.XGetSelectionOwner.argtypes = [C.c_void_p, C.c_ulong]
+        self.xe = C.CDLL("libXext.so.6")
+        self.xe.XShapeGetRectangles.restype = C.c_void_p
+        self.xe.XShapeGetRectangles.argtypes = [C.c_void_p, C.c_ulong, C.c_int, C.POINTER(C.c_int), C.POINTER(C.c_int)]
         self.excluir_cache = {}
         self.propias = set()
 
@@ -125,6 +128,15 @@ class Arbol:
                 self.x.XFree(datos)
             self.excluir_cache[w] = es
         return self.excluir_cache[w]
+
+    def sin_entrada(self, w):
+        """Ventanas que no aceptan clics (forma de entrada vacía), como la capa del cursor
+        gigante: no son de M1 para el clic ni deben verse en M2."""
+        n, orden = C.c_int(), C.c_int()
+        r = self.xe.XShapeGetRectangles(self.dpy, w, 2, C.byref(n), C.byref(orden))  # 2 = ShapeInput
+        if r:
+            self.x.XFree(r)
+        return n.value == 0
 
     def rects(self, z):
         raiz, padre = C.c_ulong(), C.c_ulong()
@@ -152,7 +164,7 @@ class Arbol:
             y1 = min(at.y + at.height + 2 * b, z[1] + z[3])
             if x1 <= x0 or y1 <= y0:
                 continue
-            if self.es_escritorio(w):
+            if self.es_escritorio(w) or self.sin_entrada(w):
                 continue
             res.append([x0 - z[0], y0 - z[1], x1 - x0, y1 - y0])
         return res

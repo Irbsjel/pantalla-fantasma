@@ -23,14 +23,13 @@ import subprocess
 import sys
 import threading
 import time
-from pathlib import Path
 
 import config  # noqa: E402
 
 M1_ESCUCHA = (config.M1_IP, config.PUERTO_ENTRADA)
 CLAVE = config.CLAVE
 SUELTA = 0.8
-VISTA_OK = Path.home() / ".local/state/pantalla-fantasma/vista-ok"
+VISTA_OK = config.VISTA_OK
 
 
 def vista_viva():
