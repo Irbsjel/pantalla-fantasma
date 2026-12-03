@@ -55,7 +55,11 @@ Lo nuevo es juntarlas de modo que M2 **no pierda su escritorio**:
 | `fantasma.py` | ambas | franja en el borde: archivos soltados ahí se copian a la otra máquina |
 | `cursor_grande.py` | ambas | el cursor crece al sacudir el mouse muy rápido (no al arrastrar) |
 | `shim/monitores_activos.c` | M1 | `LD_PRELOAD` para xfwm4 y las apps (Xlib y XCB) |
-| `vigia-vnc` | M1 | reinicia x11vnc si se atora |
+| `vigia-vnc` | M1 | cada minuto: reinicia x11vnc si no responde al saludo RFB o si se atora (CPU alta sin enviar) |
+| `espera-grafica` | ambas | antes de cada servicio gráfico: espera, sin límite, la sesión X11 activa del usuario (logind) |
+| `config.py` / `red.env.ejemplo` | ambas | configuración local (IPs, salidas de video, tamaños, rutas de secretos), fuera del código |
+| `cairo_local.py` | ambas | usa una copia local de pycairo si el sistema no la trae (sin root) |
+| `sostener_cursores.py` | M1 | remedio de emergencia si los cursores quedaron dañados (ver Trampas) |
 | `compositor-seguro` | M2 | compositor XRender de xfwm4 con guardia contra congelamientos |
 
 Puertos (TCP, en las IPs de `red.env`): 5904 VNC (M1), 5905 director→vista (M2),
@@ -66,7 +70,8 @@ Puertos (TCP, en las IPs de `red.env`): 5904 VNC (M1), 5905 director→vista (M2
 X11 (no Wayland), probado con Xfce/xfwm4 en Ubuntu. En M1: `x11vnc`, `xdotool`, `gcc`,
 `python3-gi` (Gtk 3) y una salida de video libre que `xrandr` acepte (con el driver
 `modesetting` casi siempre la hay). En M2: `xtigervncviewer`, `xdotool`, `xinput`,
-`python3-gi`. Sin root.
+`python3-gi`. En ambas: `xprop` (x11-utils), systemd con logind y, para el audio,
+PipeWire o PulseAudio con `pactl`. Sin root.
 
 ## Instalar
 
