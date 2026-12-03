@@ -8,12 +8,13 @@ Environment=DISPLAY=:0
 EnvironmentFile=%h/.config/pantalla-fantasma/red.env
 EnvironmentFile=%h/.config/pantalla-fantasma/vnc.env
 ExecStartPre=/bin/sh -c 'for i in $$(seq 1 120); do xrandr --listmonitors 2>/dev/null | grep -q " $${SALIDA_FANTASMA}$$" && exit 0; sleep 1; done; exit 1'
-# -nolookup: con -allow, x11vnc haría DNS inverso de cada cliente en su único bucle y se congela.
+# Sin -allow: con -threads, x11vnc se congela tras rechazar 2 conexiones de IPs no permitidas
+# (medido 2026-12-02). Quién entra lo filtra el firewall; -nolookup evita DNS inverso.
 # -nowf: sin esto x11vnc manda solo el contorno mientras se arrastra una ventana.
 # -noscr: el atajo de scroll deja restos al mover ventanas.
 # -wait/-defer 2 -nonap -threads: medido 2026-12-02, 46 actualizaciones/s locales (con 8/8, 4/s).
 # Sin compositor en M1: con picom x11vnc caía a 1.6 actualizaciones/s.
-ExecStart=/usr/bin/x11vnc -display :0 -auth %h/.Xauthority -clip ${FANTASMA_W}x${FANTASMA_H}+${LOCAL_W}+0 -listen ${VNC_ESCUCHA} -allow ${VNC_PERMITIR} -nolookup -noipv6 -rfbport 5904 -rfbauth ${VNC_PASSWD_SERVIDOR} -forever -shared -viewonly -cursor most -nocursorpos -wait 2 -defer 2 -nonap -threads -nowf -noscr -quiet
+ExecStart=/usr/bin/x11vnc -display :0 -auth %h/.Xauthority -clip ${FANTASMA_W}x${FANTASMA_H}+${LOCAL_W}+0 -listen ${VNC_ESCUCHA} -nolookup -noipv6 -rfbport 5904 -rfbauth ${VNC_PASSWD_SERVIDOR} -forever -shared -viewonly -cursor most -nocursorpos -wait 2 -defer 2 -nonap -threads -nowf -noscr -quiet
 Restart=always
 RestartSec=3
 CPUWeight=40
