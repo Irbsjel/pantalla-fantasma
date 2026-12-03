@@ -1,8 +1,12 @@
 [Unit]
+# Sin límite de arranques: tras reiniciar se espera la sesión gráfica (espera-grafica).
+StartLimitIntervalSec=0
 Description=M2: vista a pantalla completa del monitor fantasma de M1
-After=graphical-session.target barrier-m2.service
+After=barrier-m2.service
 
 [Service]
+ExecStartPre=@REPO@/espera-grafica
+TimeoutStartSec=infinity
 Environment=DISPLAY=:0
 Environment=XAUTHORITY=%h/.Xauthority
 EnvironmentFile=%h/.config/pantalla-fantasma/red.env

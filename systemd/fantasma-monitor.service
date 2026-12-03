@@ -1,8 +1,11 @@
 [Unit]
+# Sin límite de arranques: tras reiniciar se espera la sesión gráfica (espera-grafica).
+StartLimitIntervalSec=0
 Description=M1: monitor fantasma a la derecha (VGA-1) que M2 muestra
-After=graphical-session.target
 
 [Service]
+ExecStartPre=@REPO@/espera-grafica
+TimeoutStartSec=infinity
 Environment=DISPLAY=:0
 Environment=XAUTHORITY=%h/.Xauthority
 ExecStart=@REPO@/monitor-fantasma vigilar

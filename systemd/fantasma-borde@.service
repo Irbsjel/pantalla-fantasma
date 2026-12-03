@@ -1,8 +1,12 @@
 [Unit]
+# Sin límite de arranques: tras reiniciar se espera la sesión gráfica (espera-grafica).
+StartLimitIntervalSec=0
 Description=Borde fantasma (%i): pasar archivos y ventanas movibles a la otra máquina
-After=graphical-session.target network-online.target
+After=network-online.target
 
 [Service]
+ExecStartPre=@REPO@/espera-grafica
+TimeoutStartSec=infinity
 Environment=DISPLAY=:0
 Environment=XAUTHORITY=%h/.Xauthority
 EnvironmentFile=%h/.config/pantalla-fantasma/%i.env

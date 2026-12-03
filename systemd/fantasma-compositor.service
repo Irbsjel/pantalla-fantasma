@@ -1,8 +1,11 @@
 [Unit]
+# Sin límite de arranques: tras reiniciar se espera la sesión gráfica (espera-grafica).
+StartLimitIntervalSec=0
 Description=Compositor xfwm4 sin OpenGL, con guardia contra congelamientos
-After=graphical-session.target
 
 [Service]
+ExecStartPre=@REPO@/espera-grafica
+TimeoutStartSec=infinity
 Type=oneshot
 Environment=DISPLAY=:0
 Environment=XAUTHORITY=%h/.Xauthority
@@ -10,7 +13,6 @@ ExecStart=@REPO@/compositor-seguro arrancar
 # Apagado limpio: el compositor no queda guardado como encendido para el próximo arranque.
 ExecStop=/usr/bin/xfconf-query -c xfwm4 -p /general/use_compositing -s false
 RemainAfterExit=yes
-TimeoutStartSec=300
 
 [Install]
 WantedBy=default.target

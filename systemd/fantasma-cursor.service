@@ -1,8 +1,11 @@
 [Unit]
+# Sin límite de arranques: tras reiniciar se espera la sesión gráfica (espera-grafica).
+StartLimitIntervalSec=0
 Description=Cursor gigante al mover el mouse muy rápido
-After=graphical-session.target
 
 [Service]
+ExecStartPre=@REPO@/espera-grafica
+TimeoutStartSec=infinity
 Environment=DISPLAY=:0
 Environment=XAUTHORITY=%h/.Xauthority
 EnvironmentFile=-%h/.config/pantalla-fantasma/cursor.env

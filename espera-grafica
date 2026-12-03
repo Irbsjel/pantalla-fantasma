@@ -1,0 +1,20 @@
+#!/bin/sh
+# Espera, sin límite de tiempo, a que ESTE usuario tenga su sesión gráfica (X11, activa) y un
+# gestor de ventanas listo. Tras reiniciar, la máquina queda en la pantalla de inicio de sesión
+# y los servicios (que arrancan con linger) no tienen pantalla: esperan aquí en vez de fallar.
+# Lo usan las unidades gráficas en ExecStartPre; al cerrar sesión caen y vuelven a esperar.
+export DISPLAY="${DISPLAY:-:0}" XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}"
+avisado=
+while :; do
+  s=$(loginctl show-user "$(id -un)" -p Display --value 2>/dev/null)
+  if [ -n "$s" ] && [ "$(loginctl show-session "$s" -p Type --value 2>/dev/null)" = x11 ] &&
+     [ "$(loginctl show-session "$s" -p State --value 2>/dev/null)" = active ] &&
+     xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q "window id"; then
+    d=$(loginctl show-session "$s" -p Display --value 2>/dev/null)
+    [ -n "$d" ] && [ "$d" != "${DISPLAY%.*}" ] && echo "aviso: la sesión está en $d y el servicio usa $DISPLAY"
+    [ -n "$avisado" ] && echo "sesión gráfica lista"
+    exit 0
+  fi
+  [ -z "$avisado" ] && echo "esperando la sesión gráfica de $(id -un)…" && avisado=1
+  sleep 3
+done

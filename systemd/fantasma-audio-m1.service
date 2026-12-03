@@ -1,8 +1,12 @@
 [Unit]
+# Sin límite de arranques: tras reiniciar se espera la sesión gráfica (espera-grafica).
+StartLimitIntervalSec=0
 Description=M1: el audio de cada app suena donde está su ventana (fantasma = bocinas de M2)
-After=graphical-session.target pipewire-pulse.service
+After=pipewire-pulse.service
 
 [Service]
+ExecStartPre=@REPO@/espera-grafica
+TimeoutStartSec=infinity
 Environment=DISPLAY=:0
 Environment=XAUTHORITY=%h/.Xauthority
 ExecStart=/usr/bin/python3 @REPO@/audio_sigue.py

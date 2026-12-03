@@ -1,8 +1,12 @@
 [Unit]
+# Sin límite de arranques: tras reiniciar se espera la sesión gráfica (espera-grafica).
+StartLimitIntervalSec=0
 Description=M1: recibe el mouse/teclado de M2 y arbitra (uno a la vez)
-After=graphical-session.target barrier-m1.service
+After=barrier-m1.service
 
 [Service]
+ExecStartPre=@REPO@/espera-grafica
+TimeoutStartSec=infinity
 Environment=DISPLAY=:0
 Environment=XAUTHORITY=%h/.Xauthority
 ExecStartPre=/bin/sh -c 'for i in $(seq 1 120); do xinput list >/dev/null 2>&1 && exit 0; sleep 1; done; exit 1'

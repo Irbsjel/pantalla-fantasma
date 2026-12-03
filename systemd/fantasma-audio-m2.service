@@ -1,4 +1,5 @@
 [Unit]
+StartLimitIntervalSec=0
 Description=M2: recibe el audio de las ventanas de M1 que están en su pantalla
 After=pipewire-pulse.service
 

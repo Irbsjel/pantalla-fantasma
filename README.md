@@ -79,6 +79,15 @@ X11 (no Wayland), probado con Xfce/xfwm4 en Ubuntu. En M1: `x11vnc`, `xdotool`, 
    `systemd --user` habilitados (sobrevive a reinicios). En M1, cerrar sesión y volver a
    entrar para que las apps carguen el shim.
 
+## Al reiniciar
+
+Los servicios arrancan solos con la máquina (`loginctl enable-linger` recomendado) y **esperan**
+(`espera-grafica`) a que el usuario tenga su sesión gráfica: tras reiniciar suele quedar la
+pantalla de inicio de sesión. Sin límite de tiempo ni de reintentos (`StartLimitIntervalSec=0`),
+así no quedan muertos antes de entrar. Cada lado reintenta conectar con el otro sin fin: cuando
+las dos máquinas tienen su escritorio, se vinculan solas, en cualquier orden. Al cerrar sesión
+los servicios caen y vuelven a esperar.
+
 ## Seguridad y uso remoto
 
 Los canales se **autentican** (clave compartida, contraseña VNC) pero **no se cifran**.

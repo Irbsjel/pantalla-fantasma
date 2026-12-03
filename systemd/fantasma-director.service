@@ -1,9 +1,13 @@
 [Unit]
+# Sin límite de arranques: tras reiniciar se espera la sesión gráfica (espera-grafica).
+StartLimitIntervalSec=0
 Description=M1: director del cursor único (ventanas de M1 sobre M2, mouse/teclado a quien esté debajo)
-After=graphical-session.target fantasma-monitor.service
+After=fantasma-monitor.service
 Wants=fantasma-monitor.service
 
 [Service]
+ExecStartPre=@REPO@/espera-grafica
+TimeoutStartSec=infinity
 Environment=DISPLAY=:0
 Environment=XAUTHORITY=%h/.Xauthority
 EnvironmentFile=%h/.config/pantalla-fantasma/red.env

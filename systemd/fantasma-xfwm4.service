@@ -1,9 +1,13 @@
 [Unit]
+# Sin límite de arranques: tras reiniciar se espera la sesión gráfica (espera-grafica).
+StartLimitIntervalSec=0
 Description=M1: xfwm4 que ve el monitor fantasma (si no, no deja meter ni maximizar ventanas ahí)
-After=graphical-session.target fantasma-monitor.service
+After=fantasma-monitor.service
 Wants=fantasma-monitor.service
 
 [Service]
+ExecStartPre=@REPO@/espera-grafica
+TimeoutStartSec=infinity
 Environment=DISPLAY=:0
 Environment=XAUTHORITY=%h/.Xauthority
 Environment=LD_PRELOAD=%h/.local/lib/pantalla-fantasma/monitores_activos.so
