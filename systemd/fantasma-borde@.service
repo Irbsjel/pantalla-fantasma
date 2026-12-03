@@ -1,0 +1,15 @@
+[Unit]
+Description=Borde fantasma (%i): pasar archivos y ventanas movibles a la otra máquina
+After=graphical-session.target network-online.target
+
+[Service]
+Environment=DISPLAY=:0
+Environment=XAUTHORITY=%h/.Xauthority
+EnvironmentFile=%h/.config/pantalla-fantasma/%i.env
+ExecStart=/usr/bin/python3 @REPO@/fantasma.py $FANTASMA_ARGS
+Restart=always
+RestartSec=4
+MemoryMax=300M
+
+[Install]
+WantedBy=default.target

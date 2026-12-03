@@ -1,0 +1,16 @@
+[Unit]
+Description=Cursor gigante al mover el mouse muy rápido
+After=graphical-session.target
+
+[Service]
+Environment=DISPLAY=:0
+Environment=XAUTHORITY=%h/.Xauthority
+EnvironmentFile=-%h/.config/pantalla-fantasma/cursor.env
+ExecStart=/usr/bin/python3 @REPO@/cursor_grande.py $CURSOR_ARGS
+Restart=always
+RestartSec=4
+CPUWeight=30
+MemoryMax=200M
+
+[Install]
+WantedBy=default.target

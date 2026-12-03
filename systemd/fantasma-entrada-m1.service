@@ -1,0 +1,17 @@
+[Unit]
+Description=M1: recibe el mouse/teclado de M2 y arbitra (uno a la vez)
+After=graphical-session.target barrier-m1.service
+
+[Service]
+Environment=DISPLAY=:0
+Environment=XAUTHORITY=%h/.Xauthority
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 120); do xinput list >/dev/null 2>&1 && exit 0; sleep 1; done; exit 1'
+ExecStart=/usr/bin/python3 @REPO@/entrada_unica.py m1
+# Nunca dejar mouse o teclado desacoplados si el servicio cae.
+ExecStopPost=-/usr/bin/python3 @REPO@/entrada_unica.py acoplar
+Restart=always
+RestartSec=2
+MemoryMax=150M
+
+[Install]
+WantedBy=default.target

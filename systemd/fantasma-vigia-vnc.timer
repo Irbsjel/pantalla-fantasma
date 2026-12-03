@@ -1,0 +1,9 @@
+[Unit]
+Description=M1: vigía de x11vnc cada minuto
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+
+[Install]
+WantedBy=timers.target

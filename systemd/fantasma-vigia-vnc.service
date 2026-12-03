@@ -1,0 +1,6 @@
+[Unit]
+Description=M1: vigía de x11vnc del fantasma (reinicia si se atora)
+
+[Service]
+Type=oneshot
+ExecStart=@REPO@/vigia-vnc

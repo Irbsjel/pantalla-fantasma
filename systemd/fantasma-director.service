@@ -1,0 +1,17 @@
+[Unit]
+Description=M1: director del cursor único (ventanas de M1 sobre M2, mouse/teclado a quien esté debajo)
+After=graphical-session.target fantasma-monitor.service
+Wants=fantasma-monitor.service
+
+[Service]
+Environment=DISPLAY=:0
+Environment=XAUTHORITY=%h/.Xauthority
+EnvironmentFile=%h/.config/pantalla-fantasma/red.env
+ExecStartPre=/bin/sh -c 'for i in $$(seq 1 120); do xrandr --listmonitors 2>/dev/null | grep -q " $${SALIDA_FANTASMA}$$" && exit 0; sleep 1; done; exit 1'
+ExecStart=/usr/bin/python3 @REPO@/director_m1.py
+Restart=always
+RestartSec=2
+MemoryMax=200M
+
+[Install]
+WantedBy=default.target

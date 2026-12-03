@@ -1,0 +1,16 @@
+#!/bin/sh
+# M1: reinicia fantasma-vnc si x11vnc se atora: CPU >90 % sin enviar casi nada con un
+# visor conectado (pasó el 2026-12-02 tras dañarse los cursores: 100 % CPU y 0 KB/s).
+P=$(systemctl --user show fantasma-vnc -p MainPID --value)
+[ "${P:-0}" -gt 0 ] || exit 0
+enviados() { ss -tinH "( sport = :5904 )" | grep -oE 'bytes_sent:[0-9]+' | cut -d: -f2 | awk '{s+=$1} END {print s+0}'; }
+ticks() { awk '{print $14+$15}' "/proc/$P/stat" 2>/dev/null || echo 0; }
+[ "$(ss -tnH state established '( sport = :5904 )' | wc -l)" -gt 0 ] || exit 0
+b0=$(enviados); t0=$(ticks); sleep 5; b1=$(enviados); t1=$(ticks)
+hz=$(getconf CLK_TCK)
+cpu=$(( (t1 - t0) * 100 / (5 * hz) ))
+kb=$(( (b1 - b0) / 1024 ))
+if [ "$cpu" -ge 90 ] && [ "$kb" -lt 20 ]; then
+  echo "x11vnc atorado (CPU ${cpu}%, ${kb} KB en 5 s): reinicio"
+  systemctl --user restart fantasma-vnc
+fi

@@ -1,0 +1,37 @@
+#!/bin/sh
+# M1: crea (o quita) el monitor fantasma a la derecha de la pantalla del laptop.
+# Lo que se arrastra ahí sigue corriendo en M1 y M2 lo muestra a pantalla completa.
+# Uso: monitor-fantasma [on|off|vigilar]
+#   vigilar: espera a que exista la sesión gráfica y vuelve a crear el monitor si
+#            Xfce lo quita (al iniciar sesión o al cambiar pantallas).
+CONF="$HOME/.config/pantalla-fantasma/red.env"
+[ -r "$CONF" ] || { echo "falta $CONF (ver red.env.ejemplo)" >&2; exit 1; }
+. "$CONF"
+SALIDA=$SALIDA_FANTASMA; W=$FANTASMA_W; H=$FANTASMA_H
+MODO="${W}x${H}_60.00"
+if [ "${1:-on}" = off ]; then xrandr --output "$SALIDA" --off; exit; fi
+if [ "$1" = vigilar ]; then
+  while :; do
+    if xrandr >/dev/null 2>&1 && ! xrandr --listmonitors | grep -q "$SALIDA"; then
+      "$0" on
+    fi
+    sleep 5
+  done
+fi
+xrandr | grep -q "^   $MODO" || xrandr --newmode $(cvt $W $H 60 | tail -1 | sed 's/^Modeline //; s/"//g') 2>/dev/null
+xrandr --addmode "$SALIDA" "$MODO" 2>/dev/null
+xrandr --output "$SALIDA" --mode "$MODO" --right-of "$SALIDA_LOCAL"
+# Mismo fondo que la pantalla del laptop (xfdesktop no lo pone solo en monitores nuevos).
+B=/backdrop/screen0
+for p in color-style image-style last-image; do
+  V=$(xfconf-query -c xfce4-desktop -p "$B/monitor$SALIDA_LOCAL/workspace0/$p" 2>/dev/null) || continue
+  T=int; [ "$p" = last-image ] && T=string
+  for ws in 0 1 2 3; do xfconf-query -c xfce4-desktop -p "$B/monitor$SALIDA/workspace$ws/$p" -n -t $T -s "$V"; done
+done
+# El compositor de xfwm4 no pinta en un monitor que aparece después de que él arrancó
+# (la región queda negra en el VNC): se reinicia si está encendido.
+if [ "$(xfconf-query -c xfwm4 -p /general/use_compositing 2>/dev/null)" = true ]; then
+  xfconf-query -c xfwm4 -p /general/use_compositing -s false; sleep 1
+  xfconf-query -c xfwm4 -p /general/use_compositing -s true
+fi
+xrandr --listmonitors | grep -q "$SALIDA" && echo "monitor fantasma $SALIDA ${W}x$H listo"

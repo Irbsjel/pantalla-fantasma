@@ -1,0 +1,14 @@
+[Unit]
+Description=M1: monitor fantasma a la derecha (VGA-1) que M2 muestra
+After=graphical-session.target
+
+[Service]
+Environment=DISPLAY=:0
+Environment=XAUTHORITY=%h/.Xauthority
+ExecStart=@REPO@/monitor-fantasma vigilar
+ExecStopPost=-@REPO@/monitor-fantasma off
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

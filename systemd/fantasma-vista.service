@@ -1,0 +1,14 @@
+[Unit]
+Description=M2: vista a pantalla completa del monitor fantasma de M1
+After=graphical-session.target barrier-m2.service
+
+[Service]
+Environment=DISPLAY=:0
+Environment=XAUTHORITY=%h/.Xauthority
+EnvironmentFile=%h/.config/pantalla-fantasma/red.env
+ExecStart=/usr/bin/python3 @REPO@/vista_extension.py
+Restart=always
+RestartSec=4
+
+[Install]
+WantedBy=default.target

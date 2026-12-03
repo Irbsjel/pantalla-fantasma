@@ -1,0 +1,21 @@
+#!/bin/sh
+# Enciende el compositor de xfwm4 en modo XRender (sin OpenGL: vblank_mode=off).
+# Si el intento anterior no llegó a "ok" (la máquina se congeló), no lo vuelve a encender.
+# Uso: compositor-seguro [arrancar|reintentar]
+E="$HOME/.local/state/pantalla-fantasma"; mkdir -p "$E"
+Q="xfconf-query -c xfwm4 -p"
+for i in $(seq 1 120); do $Q /general/use_compositing >/dev/null 2>&1 && break; sleep 1; done
+if [ "$1" = reintentar ]; then rm -f "$E/compositor-bloqueado" "$E/compositor-intentando"; fi
+if [ -f "$E/compositor-intentando" ]; then
+  $Q /general/use_compositing -s false
+  mv "$E/compositor-intentando" "$E/compositor-bloqueado"
+  notify-send -i dialog-warning "Compositor" "La última vez la máquina se congeló con el compositor: queda apagado. Para reintentar: compositor-seguro reintentar"
+  exit 0
+fi
+[ -f "$E/compositor-bloqueado" ] && { $Q /general/use_compositing -s false; exit 0; }
+$Q /general/vblank_mode -n -t string -s off
+touch "$E/compositor-intentando"; sync
+$Q /general/use_compositing -s true
+sleep 120
+rm -f "$E/compositor-intentando"; touch "$E/compositor-ok"; sync
+echo "compositor estable"

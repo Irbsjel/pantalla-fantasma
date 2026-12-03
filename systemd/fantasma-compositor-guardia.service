@@ -1,0 +1,13 @@
+# Servicio del SISTEMA (solo M2; se instala con sudo, ver README): antes de la pantalla de inicio de sesión,
+# si el último intento del compositor no terminó (congelamiento), lo deja apagado en la
+# configuración de xfwm4 para que el escritorio no arranque con él.
+[Unit]
+Description=Guardia del compositor xfwm4 (antes de lightdm)
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'U=@USUARIO@; H=/home/$U; E=$H/.local/state/pantalla-fantasma; X=$H/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml; if [ -f $E/compositor-intentando ] || [ -f $E/compositor-bloqueado ]; then sed -i "s|<property name=\\"use_compositing\\" type=\\"bool\\" value=\\"true\\"/>|<property name=\\"use_compositing\\" type=\\"bool\\" value=\\"false\\"/>|" $X; fi'
+
+[Install]
+WantedBy=multi-user.target

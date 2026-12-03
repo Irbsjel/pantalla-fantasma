@@ -1,0 +1,19 @@
+[Unit]
+Description=M1: xfwm4 que ve el monitor fantasma (si no, no deja meter ni maximizar ventanas ahí)
+After=graphical-session.target fantasma-monitor.service
+Wants=fantasma-monitor.service
+
+[Service]
+Environment=DISPLAY=:0
+Environment=XAUTHORITY=%h/.Xauthority
+Environment=LD_PRELOAD=%h/.local/lib/pantalla-fantasma/monitores_activos.so
+EnvironmentFile=%h/.config/pantalla-fantasma/red.env
+ExecStartPre=/bin/sh -c 'for i in $$(seq 1 120); do xrandr --listmonitors 2>/dev/null | grep -q " $${SALIDA_FANTASMA}$$" && exit 0; sleep 1; done; exit 1'
+ExecStart=/usr/bin/xfwm4 --replace
+# Sin gestor de ventanas no se puede trabajar: al parar, se devuelve el xfwm4 normal en su propia unidad.
+ExecStopPost=-/usr/bin/systemd-run --user --collect --unit=xfwm4-normal-%p --setenv=DISPLAY=:0 --setenv=XAUTHORITY=%h/.Xauthority /usr/bin/xfwm4 --replace
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

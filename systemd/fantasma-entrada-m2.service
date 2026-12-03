@@ -1,0 +1,17 @@
+[Unit]
+Description=M2: manda su mouse/teclado a M1 (cursor único); si M1 cae, los devuelve a M2
+After=graphical-session.target barrier-m2.service
+
+[Service]
+Environment=DISPLAY=:0
+Environment=XAUTHORITY=%h/.Xauthority
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 120); do xinput list >/dev/null 2>&1 && exit 0; sleep 1; done; exit 1'
+ExecStart=/usr/bin/python3 @REPO@/entrada_unica.py m2
+# Nunca dejar mouse o teclado desacoplados si el servicio cae.
+ExecStopPost=-/usr/bin/python3 @REPO@/entrada_unica.py acoplar
+Restart=always
+RestartSec=2
+MemoryMax=150M
+
+[Install]
+WantedBy=default.target
