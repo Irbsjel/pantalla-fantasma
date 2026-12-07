@@ -24,7 +24,7 @@ Protocolo hacia M2 (TCP, dentro de una VPN; primera línea = clave compartida):
 """
 import ctypes as C
 import json
-import re
+import select
 import socket
 import subprocess
 import sys
@@ -39,6 +39,7 @@ gi.require_version("GdkX11", "3.0")
 from gi.repository import Gdk, GdkX11, GLib, Gtk  # noqa: E402
 
 import config  # noqa: E402
+from randr_actual import Randr  # noqa: E402
 
 DESTINO = (config.M2_IP, config.PUERTO_DIRECTOR)
 CLAVE = config.CLAVE
@@ -66,8 +67,7 @@ IsViewable, InputOutput = 2, 1
 
 class Arbol:
     """Rectángulos de lo que M1 dibuja en el fantasma: marcos de ventanas administradas y
-    ventanas override-redirect (menús, tooltips, listas desplegables). Una consulta del
-    árbol por cuadro, sin procesos externos."""
+    ventanas override-redirect (menús, tooltips, listas desplegables)."""
 
     def __init__(self):
         self.x = C.CDLL("libX11.so.6")
@@ -76,6 +76,10 @@ class Arbol:
         self.x.XOpenDisplay.argtypes = [C.c_char_p]
         self.x.XDefaultRootWindow.restype = C.c_ulong
         self.x.XDefaultRootWindow.argtypes = [C.c_void_p]
+        self.x.XSelectInput.argtypes = [C.c_void_p, C.c_ulong, C.c_long]
+        self.x.XConnectionNumber.argtypes = [C.c_void_p]
+        self.x.XPending.argtypes = [C.c_void_p]
+        self.x.XNextEvent.argtypes = [C.c_void_p, C.POINTER(XEvento)]
         self.x.XQueryTree.argtypes = [C.c_void_p, C.c_ulong, C.POINTER(C.c_ulong), C.POINTER(C.c_ulong),
                                       C.POINTER(C.POINTER(C.c_ulong)), C.POINTER(C.c_uint)]
         self.x.XGetWindowAttributes.argtypes = [C.c_void_p, C.c_ulong, C.POINTER(XWindowAttributes)]
@@ -95,6 +99,8 @@ class Arbol:
         self.x.XSetErrorHandler(C.cast(self._err, C.c_void_p))
         self.dpy = self.x.XOpenDisplay(None)
         self.root = self.x.XDefaultRootWindow(self.dpy)
+        self.x.XSelectInput(self.dpy, self.root, 1 << 19)  # SubstructureNotifyMask
+        self.fd = self.x.XConnectionNumber(self.dpy)
         self.a_tipo = self.x.XInternAtom(self.dpy, b"_NET_WM_WINDOW_TYPE", 0)
         self.a_desktop = self.x.XInternAtom(self.dpy, b"_NET_WM_WINDOW_TYPE_DESKTOP", 0)
         self.a_cm = self.x.XInternAtom(self.dpy, b"_NET_WM_CM_S0", 0)
@@ -105,6 +111,15 @@ class Arbol:
         self.xe.XShapeGetRectangles.argtypes = [C.c_void_p, C.c_ulong, C.c_int, C.POINTER(C.c_int), C.POINTER(C.c_int)]
         self.excluir_cache = {}
         self.propias = set()
+
+    def esperar_cambios(self, plazo):
+        """Despierta al mapear, ocultar o mover ventanas hijas de la raíz."""
+        if not self.x.XPending(self.dpy):
+            select.select([self.fd], [], [], plazo)
+        evento = XEvento()
+        pendientes = self.x.XPending(self.dpy)
+        for _ in range(pendientes):
+            self.x.XNextEvent(self.dpy, C.byref(evento))
 
     def overlay(self):
         """Ventana de composición (picom): cubre todo y no es una ventana de M1.
@@ -253,14 +268,12 @@ class Director:
         self.seat = self.dpy.get_default_seat()
         self.puntero = self.seat.get_pointer()
         self.raiz = Gdk.get_default_root_window()
-        self.arbol = Arbol()
         self.sock = None
         self.ult_intento = 0.0
         self.ult_r = None
         self.ult_p = "x"
         self.ult_envio_r = 0.0
-        self.zona_t = 0.0
-        self.zona_c = None
+        self.geometria = (None, [])
         self.rects = []
         self.modo = "m1"
         self.abajo = set()  # ('b'|'k', código) mandados a M2 y aún abajo
@@ -268,23 +281,38 @@ class Director:
         self.arrastre = None  # (xid, marco) de la ventana activa al apretar, para acomodarla al soltar
 
         self.cap = Captura(self.al_evento)
+        self._puntero_ms = 8
+        self._ult_xy = None
+        self._quieto_desde = time.monotonic()
 
-        GLib.timeout_add(8, self.tick_puntero)
-        GLib.timeout_add(33, self.tick_ventanas)
+        GLib.timeout_add(self._puntero_ms, self.tick_puntero)
+        GLib.timeout_add(40, self.tick_ventanas)
+        threading.Thread(target=self.leer_geometria, daemon=True).start()
 
     # ---------- geometría ----------
     def zona(self):
-        """GTK no lista monitores sobre salidas «disconnected» (el fantasma lo es)."""
-        ahora = time.time()
-        if ahora - self.zona_t > 2:
-            self.zona_t = ahora
-            self.zona_c = None
-            r = subprocess.run(["xrandr", "--listmonitors"], capture_output=True, text=True)
-            m = re.search(r"(\d+)/\d+x(\d+)/\d+\+(\d+)\+(\d+)\s+" + re.escape(SALIDA) + r"\s*$", r.stdout, re.M)
-            if m:
-                w, h, x, y = map(int, m.groups())
-                self.zona_c = (x, y, w, h)
-        return self.zona_c
+        return self.geometria[0]
+
+    def leer_geometria(self):
+        """Las consultas del árbol y RandR pueden tardar con X ocupado."""
+        arbol = Arbol()
+        zona, revisar, randr = None, 0.0, None
+        while True:
+            ahora = time.monotonic()
+            if ahora >= revisar:
+                # Sin `xrandr`: hace que Xorg relea el EDID por DDC y congela X (tirones en el
+                # video). La consulta «current» no toca el hardware y es barata: cada 2 s.
+                revisar = ahora + 2.0
+                try:
+                    randr = randr or Randr()
+                    zona = randr.salidas().get(SALIDA)
+                except OSError:
+                    randr = None  # X no disponible: conservar la última geometría conocida.
+            self.geometria = (zona, arbol.rects(zona) if zona else [])
+            time.sleep(max(0.01, 0.04 - (time.monotonic() - ahora)))
+            # El sondeo de respaldo cubre las formas de entrada y el compositor,
+            # que pueden cambiar sin una notificación de la raíz.
+            arbol.esperar_cambios(min(0.5, max(0, revisar - time.monotonic())))
 
     def sobre_m1(self, fx, fy):
         return any(r[0] <= fx < r[0] + r[2] and r[1] <= fy < r[1] + r[3] for r in self.rects)
@@ -297,9 +325,10 @@ class Director:
                 return False  # sin esto, con M2 apagado cada cuadro esperaría 2 s a conectar
             self.ult_intento = ahora
             try:
-                s = socket.create_connection(DESTINO, timeout=2)
+                s = socket.create_connection(DESTINO, timeout=0.15)
                 s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                s.settimeout(2)
+                config.vivo_tcp(s)  # M2 caído sin cerrar: el kernel corta en ~4 s y se suelta el grab
+                s.settimeout(0.08)
                 s.sendall((CLAVE + "\n").encode())
                 self.sock = s
                 self.ult_r, self.ult_p = None, "x"
@@ -349,15 +378,33 @@ class Director:
                 log(f"cambio {self.modo}->{deseado} en ({x},{y}) dentro={dentro} sobre_m1={self.sobre_m1(fx, fy)} "
                     f"sock={self.sock is not None} rects={len(self.rects)}")
                 self.cambiar(deseado)
+        elif self.modo == "m2":
+            # El fantasma desapareció (Xfce lo quitó o lo movió): M1 recupera su mouse y teclado
+            # en vez de seguir mandándolos a M2 con el cursor oculto.
+            log("sin zona fantasma: M1 recupera la entrada")
+            self.cambiar("m1")
         if p != self.ult_p:
             self.ult_p = p
             self.enviar({"p": p})
         self.vigilar_arrastre(botones)
+        ahora = time.monotonic()
+        xy = (x, y)
+        if xy != self._ult_xy or botones:
+            self._ult_xy = xy
+            self._quieto_desde = ahora
+            deseado_ms = 8
+        elif ahora - self._quieto_desde > 0.4:
+            deseado_ms = 32
+        else:
+            deseado_ms = 8
+        if deseado_ms != self._puntero_ms:
+            self._puntero_ms = deseado_ms
+            GLib.timeout_add(deseado_ms, self.tick_puntero)
+            return False
         return True
 
     def tick_ventanas(self):
-        z = self.zona()
-        self.rects = self.arbol.rects(z) if z else []
+        _, self.rects = self.geometria
         ahora = time.time()
         if self.rects != self.ult_r or ahora - self.ult_envio_r > 5:
             self.ult_r = self.rects
@@ -404,8 +451,11 @@ class Director:
             self.b_antes = botones
             return
         if botones and not self.b_antes:
-            r = subprocess.run(["xdotool", "getactivewindow"], capture_output=True, text=True)
-            xid = r.stdout.strip()
+            try:  # hilo de GTK: un xdotool colgado congelaría el director entero
+                r = subprocess.run(["xdotool", "getactivewindow"], capture_output=True, text=True, timeout=1)
+                xid = r.stdout.strip()
+            except subprocess.TimeoutExpired:
+                xid = ""
             self.arrastre = (xid, self.marco(xid)) if xid else None
         elif not botones and self.b_antes and self.arrastre:
             xid, antes = self.arrastre
@@ -443,7 +493,10 @@ class Director:
             alto_laptop = self.dpy.get_monitor(0).get_geometry().height
             ny = min(max(y, 0), max(0, alto_laptop - h))
         # windowmove absoluto coloca el MARCO en (nx, ny) (medido); --relative arrastra el desfase de la decoración.
-        subprocess.run(["xdotool", "windowmove", xid, str(nx), str(ny)], capture_output=True)
+        try:
+            subprocess.run(["xdotool", "windowmove", xid, str(nx), str(ny)], capture_output=True, timeout=1)
+        except subprocess.TimeoutExpired:
+            return False
         log("ventana acomodada entera en", "el fantasma (M2)" if en_fantasma else "el laptop (M1)")
         return False
 

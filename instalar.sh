@@ -53,6 +53,10 @@ XS
     fi
     ;;
   m2)
+    mkdir -p "$HOME/.local/lib/pantalla-fantasma"
+    SO="$HOME/.local/lib/pantalla-fantasma/visor_recortado.so"
+    gcc -shared -fPIC -O2 -Wall -o "$SO.nuevo" "$R/shim/visor_recortado.c" -ldl -lXext -lX11
+    mv -f "$SO.nuevo" "$SO"
     echo 'FANTASMA_ARGS=--nombre M2 --lado left' > "$C/m2.env"
     : > "$C/cursor.env"
     SERVICIOS="fantasma-borde@m2 fantasma-cursor fantasma-entrada-m2 fantasma-vista fantasma-portapapeles@m2

@@ -29,11 +29,13 @@ from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 UMBRAL = 2600.0     # px/s: debajo de esto el cursor ni se inmuta
 SOSTEN = 0.07       # s por encima del umbral antes de empezar a crecer
 CRECE = 0.11        # crecimiento exponencial por cuadro (proporcional al exceso)
-CALMA = 0.30        # s ya lento antes de empezar a encogerse
-ENCOGE = 0.10       # fracción del excedente que se pierde por cuadro (ease-out)
+CALMA = 0.20        # s ya lento antes de empezar a encogerse
+ENCOGE = 0.18       # fracción del excedente que se pierde por cuadro (ease-out)
 TOPE_PANTALLA = 0.62  # tamaño máximo: fracción de la altura de pantalla
 HIRES = 256         # tamaño pedido al tema (se usa el mayor disponible)
 CUADRO_MS = 16
+SALTO_PX = 180      # un salto de escritorio o una ráfaga acumulada no es una sacudida
+REPOSO_MAX = 0.55  # límite aun cuando se pierdan cuadros de la animación
 ARRASTRE = Gdk.ModifierType.BUTTON1_MASK | Gdk.ModifierType.BUTTON2_MASK | Gdk.ModifierType.BUTTON3_MASK
 
 
@@ -56,10 +58,13 @@ X.XOpenDisplay.restype = C.c_void_p
 X.XOpenDisplay.argtypes = [C.c_char_p]
 X.XDefaultRootWindow.restype = C.c_ulong
 X.XDefaultRootWindow.argtypes = [C.c_void_p]
+X.XPending.argtypes = [C.c_void_p]
+X.XNextEvent.argtypes = [C.c_void_p, C.c_void_p]
 X.XFlush.argtypes = [C.c_void_p]
 X.XFree.argtypes = [C.c_void_p]
 XF.XFixesGetCursorImage.restype = C.POINTER(XFixesCursorImage)
 XF.XFixesGetCursorImage.argtypes = [C.c_void_p]
+XF.XFixesSelectCursorInput.argtypes = [C.c_void_p, C.c_ulong, C.c_ulong]
 XF.XFixesHideCursor.argtypes = [C.c_void_p, C.c_ulong]
 XF.XFixesShowCursor.argtypes = [C.c_void_p, C.c_ulong]
 XC.XcursorGetTheme.restype = C.c_char_p
@@ -163,6 +168,35 @@ class Sistema:
         self.tema = XC.XcursorGetTheme(self.dpy) or b"default"
         self.oculto = False
         self.cache = {}
+        self.tam_normal = XC.XcursorGetDefaultSize(self.dpy) or 24
+        self.cursor_evento = (C.c_long * 24)()
+        self.revisar_cursor = True
+        self.desproporcionado = False
+        self.normal_desde = None
+        XF.XFixesSelectCursorInput(self.dpy, self.root, 1)  # DisplayCursorNotifyMask
+        X.XFlush(self.dpy)
+
+    def nativo_excesivo(self, ahora):
+        while X.XPending(self.dpy):
+            X.XNextEvent(self.dpy, C.byref(self.cursor_evento))
+            self.revisar_cursor = True
+        if self.revisar_cursor or (self.normal_desde is not None and ahora - self.normal_desde >= 0.15):
+            self.revisar_cursor = False
+            img = XF.XFixesGetCursorImage(self.dpy)
+            if img:
+                ci = img.contents
+                excesivo = max(ci.width, ci.height) > max(128, 3 * self.tam_normal)
+                X.XFree(img)
+                if excesivo:
+                    self.desproporcionado = True
+                    self.normal_desde = None
+                elif self.desproporcionado:
+                    # Mapear la capa cambia transitoriamente el cursor bajo X11.
+                    self.normal_desde = self.normal_desde or ahora
+                    if ahora - self.normal_desde >= 0.15:
+                        self.desproporcionado = False
+                        self.normal_desde = None
+        return self.desproporcionado
 
     def ocultar(self, si):
         if si == self.oculto:
@@ -241,6 +275,7 @@ class Cursor:
         if self.compuesto and self.win.get_screen().get_rgba_visual():
             self.win.set_visual(self.win.get_screen().get_rgba_visual())
         self.win.set_keep_above(True)
+        self.win.set_accept_focus(False)
         self.win.connect("draw", self.pintar)
         # Si el compositor se enciende o apaga, se reinicia (systemd lo levanta) con el modo correcto.
         self.win.get_screen().connect("composited-changed", lambda *_: (self.limpiar(), Gtk.main_quit()))
@@ -254,7 +289,11 @@ class Cursor:
         self.img = None
         self.lado_actual = None
         self.revisado = 0.0
-        GLib.timeout_add(CUADRO_MS, self.tick)
+        self.movio = None
+        self.corrigiendo = False
+        self._intervalo_ms = CUADRO_MS
+        self._tope = None
+        GLib.timeout_add(self._intervalo_ms, self.tick)
 
     def limpiar(self):
         """Nunca dejar el cursor del sistema oculto."""
@@ -279,33 +318,65 @@ class Cursor:
         self.img.dibujar(cr, self.escala)
         self.win.get_window().shape_combine_region(Gdk.cairo_region_create_from_surface(mask), 0, 0)
 
+    def _reprogramar(self, ms):
+        if ms != self._intervalo_ms:
+            self._intervalo_ms = ms
+            GLib.timeout_add(ms, self.tick)
+            return False
+        return True
+
     # ---------- bucle ----------
     def tick(self):
         ahora = time.monotonic()
+        dt = self._intervalo_ms / 1000
         _w, x, y, mods = self.root.get_device_position(self.puntero)
+        movido = False
         if self.prev:
             px, py, pt = self.prev
             dt = max(ahora - pt, 1e-3)
-            inst = math.hypot(x - px, y - py) / dt
-            self.vel += (inst - self.vel) * (1 - math.exp(-dt / 0.05))
+            distancia = math.hypot(x - px, y - py)
+            if distancia:
+                self.movio = ahora
+                movido = True
+            if distancia > SALTO_PX:
+                self.vel = 0.0
+                self.rapido_desde = None
+            else:
+                self.vel += (distancia / dt - self.vel) * (1 - math.exp(-dt / 0.05))
         self.prev = (x, y, ahora)
         if self.args.hasta_x and x >= self.args.hasta_x:
-            # Al otro lado lo dibuja la otra máquina: se apaga en el acto, sin encogerse. Si
-            # siguiera visible unos cuadros, el director la tomaría por una ventana bajo el
-            # cursor y el clic no llegaría a M2.
-            self.vel = 0.0
+            self.vel, self.escala = 0.0, 1.0
+            self.rapido_desde = None
+            self.corrigiendo = False
+            self.actualizar_capa(x, y, ahora)
+            reposo = not movido and self.movio is not None and ahora - self.movio >= REPOSO_MAX
+            return self._reprogramar(60 if reposo else CUADRO_MS)
+
+        # Una aplicación puede dejar un cursor nativo enorme aunque no haya animación.
+        # En ese caso se usa la flecha del tema con el mismo punto activo.
+        excesivo = self.sis.nativo_excesivo(ahora)
+        if excesivo != self.corrigiendo:
+            self.corrigiendo = excesivo
+            self.img = self.sis.flecha_del_tema() if excesivo else None
+            self.lado_actual = None
             self.escala = 1.0
+
+        if self.movio is not None and ahora - self.movio >= REPOSO_MAX:
+            self.vel, self.escala = 0.0, 1.0
+            self.rapido_desde = None
         # Arrastrando (barra de scroll, ventanas, selección) uno sabe dónde está el cursor:
         # ir rápido con un botón abajo no es buscarlo.
         if mods & ARRASTRE:
             self.vel = 0.0
 
-        tope = TOPE_PANTALLA * self.dpy.get_monitor_at_point(x, y).get_geometry().height
+        if movido or self._tope is None:
+            self._tope = TOPE_PANTALLA * self.dpy.get_monitor_at_point(x, y).get_geometry().height
+        tope = self._tope
         if self.vel > UMBRAL:
             self.lento_desde = None
             self.rapido_desde = self.rapido_desde or ahora
             if ahora - self.rapido_desde >= SOSTEN:
-                if self.escala == 1.0:
+                if self.escala == 1.0 and not self.corrigiendo:
                     self.img = self.sis.imagen_actual()
                 if self.img:
                     tope_esc = max(1.0, tope / max(1, self.img.ancho_1x))
@@ -315,17 +386,23 @@ class Cursor:
             self.rapido_desde = None
             self.lento_desde = self.lento_desde or ahora
             if ahora - self.lento_desde >= CALMA and self.escala > 1.0:
-                self.escala = 1.0 + (self.escala - 1.0) * (1 - ENCOGE)
+                self.escala = 1.0 + (self.escala - 1.0) * (1 - ENCOGE) ** (dt * 1000 / CUADRO_MS)
                 if self.escala < 1.03:
                     self.escala = 1.0
 
-        if self.escala > 1.0 and self.img and self.visible and ahora - self.revisado > 0.1:
+        self.actualizar_capa(x, y, ahora)
+        reposo = (not self.visible and not self.corrigiendo and self.vel == 0.0
+                  and not movido and self.movio is not None and ahora - self.movio >= REPOSO_MAX)
+        return self._reprogramar(60 if reposo else CUADRO_MS)
+
+    def actualizar_capa(self, x, y, ahora):
+        if self.escala > 1.0 and self.img and self.visible and not self.corrigiendo and ahora - self.revisado > 0.1:
             self.revisado = ahora
             nueva = self.sis.imagen_actual()
             if nueva is not None and nueva is not self.img:
                 self.img = nueva
                 self.lado_actual = None
-        if self.escala > 1.0 and self.img:
+        if (self.escala > 1.0 or self.corrigiendo) and self.img:
             w, h = self.img.caja(self.escala)
             px, py = self.img.punta(self.escala)
             if not self.visible:
@@ -345,7 +422,6 @@ class Cursor:
             self.visible = False
             self.lado_actual = None
             self.img = None
-        return True
 
 
 def main():

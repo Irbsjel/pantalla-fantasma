@@ -17,7 +17,8 @@ import time
 import config
 
 TUNEL = "fantasma_m2"
-ESPERA = 0.4
+ESPERA_ACTIVA = 0.6
+ESPERA_OCIOSA = 2.0
 
 
 def log(*a):
@@ -104,24 +105,47 @@ class Audio:
         self.x = X()
         self.recientes = []  # ventanas por orden de último foco (la más reciente al final)
         self.ultimo_intento_tunel = 0.0
+        self.ultimo_sinks = 0.0
+        self.sinks = {}
+        self.local = None
 
     def asegurar_tunel(self, sinks):
-        if TUNEL in sinks or time.time() - self.ultimo_intento_tunel < 10:
+        if TUNEL in sinks or time.time() - self.ultimo_intento_tunel < 15:
             return
         self.ultimo_intento_tunel = time.time()
         r = pactl("load-module", "module-tunnel-sink", f"server=tcp:{config.M2_IP}:4713",
                   f"sink_name={TUNEL}", "sink_properties=device.description=Bocinas_de_M2")
         log("túnel a M2", "creado" if r else "no disponible (¿M2 apagada?)")
 
-    def tick(self):
+    def _refrescar_sinks(self):
         crudo = pactl("-f", "json", "list", "sinks")
         if crudo is None:
-            return
-        sinks = {s["name"]: s["index"] for s in json.loads(crudo)}
-        self.asegurar_tunel(sinks)
+            return False
+        self.sinks = {s["name"]: s["index"] for s in json.loads(crudo)}
+        self.asegurar_tunel(self.sinks)
         local = (pactl("get-default-sink") or "").strip()
-        if local == TUNEL or local not in sinks:
-            local = next((n for n in sinks if n.startswith("alsa_output")), None)
+        if local == TUNEL or local not in self.sinks:
+            local = next((n for n in self.sinks if n.startswith("alsa_output")), None)
+        self.local = local
+        self.ultimo_sinks = time.monotonic()
+        return True
+
+    def tick(self):
+        ahora = time.monotonic()
+        crudo_in = pactl("-f", "json", "list", "sink-inputs")
+        if crudo_in is None:
+            return False
+        inputs = json.loads(crudo_in)
+        if not inputs:
+            if ahora - self.ultimo_sinks >= 15.0:
+                self._refrescar_sinks()
+            return False
+
+        if ahora - self.ultimo_sinks >= 5.0 or not self.sinks:
+            if not self._refrescar_sinks():
+                return True
+        sinks = self.sinks
+        local = self.local
 
         act = self.x.activa()
         if act:
@@ -136,10 +160,7 @@ class Audio:
             if p:
                 por_pid.setdefault(p, []).append(w)
 
-        crudo = pactl("-f", "json", "list", "sink-inputs")
-        if crudo is None:
-            return
-        for si in json.loads(crudo):
+        for si in inputs:
             props = si.get("properties", {})
             try:
                 p = int(props.get("application.process.id", 0))
@@ -166,6 +187,7 @@ class Audio:
                 if pactl("move-sink-input", str(si["index"]), destino) is not None:
                     nombre = props.get("application.name", "?")
                     log(f"«{nombre}» suena en {'M2' if lado == 'm2' else 'M1'}")
+        return True
 
 
 def main():
@@ -173,11 +195,12 @@ def main():
     a = Audio()
     log("audio que sigue a la ventana; túnel", TUNEL, "->", config.M2_IP)
     while True:
+        activo = False
         try:
-            a.tick()
+            activo = a.tick()
         except (subprocess.TimeoutExpired, json.JSONDecodeError) as e:
             log("aviso:", type(e).__name__)
-        time.sleep(ESPERA)
+        time.sleep(ESPERA_ACTIVA if activo else ESPERA_OCIOSA)
 
 
 if __name__ == "__main__":

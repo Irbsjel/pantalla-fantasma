@@ -46,10 +46,11 @@ Lo nuevo es juntarlas de modo que M2 **no pierda su escritorio**:
 
 | Archivo | Máquina | Qué hace |
 |---|---|---|
-| `monitor-fantasma` | M1 | crea y vigila el monitor fantasma (salida libre, a la derecha) |
-| `director_m1.py` | M1 | árbol de ventanas → rectángulos a M2; decide el dueño de la entrada |
-| `vista_extension.py` | M2 | visor VNC a pantalla completa, siempre encima, recortado con XShape; inyecta la entrada que manda el director |
-| `entrada_unica.py` | ambas | M2 desacopla su mouse/teclado (`xinput float`) y los manda crudos (XI2) a M1, que los inyecta; si algo cae, M2 los recupera en segundos |
+| `monitor-fantasma` | M1 | crea el monitor fantasma (salida libre, a la derecha); `vigilar` es la guardia que lo repone si Xfce lo pone en espejo o lo quita (`reponer` reinicia también x11vnc); `off` lo quita a mano. Al detener el servicio ya no apaga la salida |
+| `randr_actual.py` | M1 | geometría de salidas con `XRRGetScreenResourcesCurrent` (ctypes), sin sondear el hardware; `--guardia` repone el fantasma a la derecha en ~2 s |
+| `director_m1.py` | M1 | árbol de ventanas → rectángulos a M2; decide el dueño de la entrada. Si la zona fantasma desaparece con M2 al mando, M1 recupera mouse y teclado; `xdotool` con timeout de 1 s en el hilo GTK |
+| `vista_extension.py` | M2 | visor VNC a pantalla completa, siempre encima, recortado con XShape; inyecta la entrada que manda el director. Corta tras 8 s sin geometría (el director manda `r` cada ≤5 s) y reinicia el visor; `vista-ok` se escribe atómico |
+| `entrada_unica.py` | ambas | M2 desacopla su mouse/teclado (`xinput float`) y los manda crudos (XI2) a M1, que los inyecta; si algo cae, M2 los recupera en segundos (tolera lectura vacía de `vista-ok` y margen de 5 s). Tecla o botón de M1 sin suelta caduca a 10 s; cachea el tipo de los dispositivos flotados (1 proceso `xinput` por vuelta en M2, antes 5) |
 | `portapapeles.py` | ambas | portapapeles de texto en los dos sentidos |
 | `audio_sigue.py` / `audio-receptor` | M1 / M2 | el audio de cada app suena donde está su ventana: en el fantasma, por las bocinas de M2 (túnel PulseAudio por la VPN) |
 | `fantasma.py` | ambas | franja en el borde: archivos soltados ahí se copian a la otra máquina |
@@ -57,20 +58,20 @@ Lo nuevo es juntarlas de modo que M2 **no pierda su escritorio**:
 | `shim/monitores_activos.c` | M1 | `LD_PRELOAD` para xfwm4 y las apps (Xlib y XCB) |
 | `vigia-vnc` | M1 | cada minuto: reinicia x11vnc si no responde al saludo RFB o si se atora (CPU alta sin enviar) |
 | `espera-grafica` | ambas | antes de cada servicio gráfico: espera, sin límite, la sesión X11 activa del usuario (logind) |
-| `config.py` / `red.env.ejemplo` | ambas | configuración local (IPs, salidas de video, tamaños, rutas de secretos), fuera del código |
+| `config.py` / `red.env.ejemplo` | ambas | configuración local (IPs, salidas de video, tamaños, rutas de secretos), fuera del código; `vivo_tcp()` (`SO_KEEPALIVE` + `TCP_USER_TIMEOUT` 4 s) y `escribir_atomico()` |
 | `cairo_local.py` | ambas | usa una copia local de pycairo si el sistema no la trae (sin root) |
 | `sostener_cursores.py` | M1 | remedio de emergencia si los cursores quedaron dañados (ver Trampas) |
 | `compositor-seguro` | M2 | compositor XRender de xfwm4 con guardia contra congelamientos |
 
 Puertos (TCP, en las IPs de `red.env`): 5904 VNC (M1), 5905 director→vista (M2),
-5906 entrada (M1), 5908 portapapeles (M2), 4713 audio (M2).
+5906 entrada (M1), 5908 portapapeles (M2), 4713 audio (M2). Los canales 5905/5906 usan `config.vivo_tcp()` en ambos extremos: un par muerto se detecta en ~4 s (antes hasta ~15 min; se vio una conexión muerta 3 h 15 min). El video (5904) puede ir por una ruta LAN directa si `red.env` la define; con el puerto abierto en el firewall de M1 para M2, la vista pasa sola a ella.
 
 ## Requisitos
 
 X11 (no Wayland), probado con Xfce/xfwm4 en Ubuntu. En M1: `x11vnc`, `xdotool`, `gcc`,
 `python3-gi` (Gtk 3) y una salida de video libre que `xrandr` acepte (con el driver
 `modesetting` casi siempre la hay). En M2: `xtigervncviewer`, `xdotool`, `xinput`,
-`python3-gi`. En ambas: `xprop` (x11-utils), systemd con logind y, para el audio,
+`python3-gi`, `gcc`, `libx11-dev` y `libxext-dev` para compilar el recorte inicial del visor. En ambas: `xprop` (x11-utils), systemd con logind y, para el audio,
 PipeWire o PulseAudio con `pactl`. Sin root.
 
 ## Instalar
@@ -89,7 +90,7 @@ PipeWire o PulseAudio con `pactl`. Sin root.
 Los servicios arrancan solos con la máquina (`loginctl enable-linger` recomendado) y **esperan**
 (`espera-grafica`) a que el usuario tenga su sesión gráfica: tras reiniciar suele quedar la
 pantalla de inicio de sesión. Sin límite de tiempo ni de reintentos (`StartLimitIntervalSec=0`),
-así no quedan muertos antes de entrar. Cada lado reintenta conectar con el otro sin fin: cuando
+así no quedan muertos antes de entrar. `fantasma-vnc` lleva `TimeoutStopSec=2` y `RestartSec=1` (x11vnc ignora SIGTERM; systemd esperaba 90 s con la imagen congelada). Verificado en un reinicio real de M1: todas las unidades activas y el fantasma en su sitio a la derecha. Cada lado reintenta conectar con el otro sin fin: cuando
 las dos máquinas tienen su escritorio, se vinculan solas, en cualquier orden. Al cerrar sesión
 los servicios caen y vuelven a esperar.
 
@@ -110,7 +111,22 @@ ancho de banda conviene `FANTASMA_VISOR_EXTRA` (Tight + JPEG, ver `red.env.ejemp
 
 x11vnc con picom: 1.6 actualizaciones/s; sin picom: 46. **M1 va sin compositor.**
 
+## Video: límites medidos
+
+Prueba del 2026-12-06: video 1280x720@30 en el fantasma, marcador por cuadro capturado en M2.
+
+- x11vnc entrega 9–10 cuadros/s en M2 con ~28 trabones/min aun con M1 recién arrancada; usa solo 5–6 Mbit/s y ~20 % de CPU, el visor de M2 ~10 %.
+- Ninguna palanca ganó fuera del ruido: `-wait/-defer`, `-nap/-nonap`, `-xd_area 0`, `-fs`, calidad JPEG del visor.
+- `x0vncserver` de TigerVNC (probado sin instalar): 5–7 cuadros/s, peor.
+- Captura H.264 con `ffmpeg x11grab` en M1: ~12 cuadros/s con 37 % de CPU.
+- Causa dominante: M1 se estrangula térmicamente (85–95 °C en el primer minuto de video, `intel_powerclamp` inyectando ~25 % de inactividad por núcleo) y compite con builds pesados (Gradle). Sin limpieza térmica del equipo (ventilador, pasta) no hay protocolo que dé video fluido.
+- La tabla anterior (26–30 cuadros/s) es con contador a 60 Hz y escritorio casi quieto; no representa video de pantalla completa.
+
 ## Trampas aprendidas
+
+- **`xrandr` bloquea X**: incluso `--current --listmonitors` hace que Xorg relea el EDID del laptop por DDC y detenga X decenas de ms. El bucle anterior hacía ~18 relecturas cada 30 s → tirones periódicos. Usar `randr_actual.py` (lee el estado actual sin sondear): ahora 0.
+- **Espejo del fantasma**: si Xfce lo pone en espejo (+0+0), el escritorio de M1 crece más allá de su pantalla física y el recorte de x11vnc queda fuera → imagen congelada en M2. `monitor-fantasma vigilar` lo corrige; además `xfconf displays /Notify=0` en M1 (el diálogo automático de pantallas de Xfce es el sospechoso; Super+P y la tecla de pantalla también pueden provocarlo).
+- **No apagar la salida al detener `fantasma-monitor`**: un reinicio mandaba las ventanas del fantasma al laptop. Quitarlo a mano: `monitor-fantasma off`.
 
 - **x11vnc sin `-threads`**: con hilos manda a veces un rectángulo de tamaño negativo
   (`Rect too big: 65535x65528`) que desconecta al visor, y con `-allow` se congela al rechazar
@@ -134,6 +150,9 @@ x11vnc con picom: 1.6 actualizaciones/s; sin picom: 46. **M1 va sin compositor.*
 - Un Chromium/Brave abierto con compositor y que sigue abierto tras apagarlo pinta ventanas
   nuevas en blanco (`No suitable EGL configs`): reiniciarlo. Sin compositor, Chromium sin GPU
   (`--disable-gpu`) no pinta.
+- En M2, el visor arranca con el recorte vacío y sin tomar el foco. Así, al reconectar el
+  video, el panel superior sigue activando las ventanas locales y el visor queda fuera de la
+  lista de tareas.
 - El grab de GDK (`Gdk.Seat.grab`) no entregó botones en estas pruebas: el director usa Xlib.
 - `xdotool getwindowgeometry` da la Y del cliente con la decoración sumada dos veces;
   `windowmove` absoluto coloca el marco. `xdotool click` (~1 ms) a veces no activa botones

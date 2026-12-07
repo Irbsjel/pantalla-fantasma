@@ -19,6 +19,7 @@ import socket
 import subprocess
 import threading
 import time
+from pathlib import Path
 
 import config  # noqa: E402
 
@@ -28,7 +29,8 @@ SALUD = config.VISTA_OK
 VISOR = ["xtigervncviewer", "-passwd", config.VNC_PASSWD_VISOR,
          "-FullScreen=1", "-ViewOnly=1", "-Shared=1", "-RemoteResize=0", "-AutoSelect=1",
          "-FullScreenSelectedMonitors=1", "-MenuKey=", "-AlertOnFatalError=0", "-ReconnectOnError=0",
-         "-DotWhenNoCursor=0"]
+         "-DotWhenNoCursor=0", "-FullscreenSystemKeys=0"]
+VISOR_SHIM = Path.home() / ".local/lib/pantalla-fantasma/visor_recortado.so"
 VISOR += os.environ.get("FANTASMA_VISOR_EXTRA", "").split()  # afinar sin tocar el código
 # El video va primero por la LAN directa (sin el cifrado de la VPN: el doble de ancho de banda
 # y mucha menos CPU) y, si no responde, por la VPN.
@@ -158,6 +160,12 @@ class Vista:
         return self.vent_cache[0]
 
     def asegurar_visor(self):
+        entorno = os.environ.copy()
+        if VISOR_SHIM.is_file():
+            precarga = entorno.get("LD_PRELOAD")
+            entorno["LD_PRELOAD"] = f"{VISOR_SHIM}:{precarga}" if precarga else str(VISOR_SHIM)
+        else:
+            log("falta el recorte inicial del visor; ejecutar instalar.sh m2")
         while True:
             if self.proc is not None and self.proc.poll() is not None:
                 log("el visor terminó con código", self.proc.returncode)
@@ -169,7 +177,7 @@ class Vista:
                 config.VIVO.mkdir(parents=True, exist_ok=True)
                 with open(config.VIVO / "visor.log", "ab") as bitacora:  # en memoria: por qué se cierra
                     self.proc = subprocess.Popen(VISOR + [f"{host}::{config.PUERTO_VNC}"],
-                                                 stdout=bitacora, stderr=bitacora)
+                                                 stdout=bitacora, stderr=bitacora, env=entorno)
                 self.vent_cache = ([], 0.0)
                 self.host_vnc, self.revisar_lan = host, time.time() + 60
                 log("visor arrancado", self.proc.pid, "por", host)
@@ -228,6 +236,10 @@ class Vista:
 
     def atender(self, con, origen):
         con.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        config.vivo_tcp(con)
+        # El director manda la geometría al menos cada 5 s: 8 s de silencio = M1 perdido.
+        con.settimeout(8)
+        muerto = False
         f = con.makefile("r")
         if f.readline().strip() != CLAVE:
             log("conexión rechazada de", origen)
@@ -242,29 +254,20 @@ class Vista:
                     msg = json.loads(linea)
                 except json.JSONDecodeError:
                     continue
-                if "r" in msg:
-                    self.rects = msg["r"]
-                    self.historial.append((time.time(), self.rects))
-                    self.cambio.set()
-                elif "p" in msg:
-                    self.p = msg["p"]
-                    if self.p is None:
-                        self.x.puntero_oculto(True)
-                    else:
-                        self.x.mover(*self.p)
-                        self.x.puntero_oculto(False)
-                elif "b" in msg:
-                    b, abajo = msg["b"]
-                    self.x.boton(b, abajo)
-                    (self.abajo.add if abajo else self.abajo.discard)(("b", b))
-                elif "k" in msg:
-                    k, abajo = msg["k"]
-                    self.x.tecla(k, abajo)
-                    (self.abajo.add if abajo else self.abajo.discard)(("k", k))
+                try:
+                    self.orden(msg)
+                except Exception as e:  # un mensaje raro no debe matar el canal
+                    log("orden ignorada:", type(e).__name__, e)
+        except TimeoutError:
+            muerto = True
         except OSError:
             pass
         finally:
-            log("M1 desconectado")
+            log("M1 desconectado" + (" (sin respuesta: se reinicia el visor)" if muerto else ""))
+            try:
+                con.close()
+            except OSError:
+                pass
             if self.actual is not con:
                 return  # ya hay una conexión más nueva: su estado no se toca
             self.conectado = False
@@ -275,12 +278,36 @@ class Vista:
             self.historial = [(time.time(), [])]
             self.cambio.set()
             self.x.puntero_oculto(False)  # sin M1, M2 vuelve a tener su propio cursor
+            if muerto and self.proc is not None and self.proc.poll() is None:
+                # La sesión VNC probablemente murió igual sin avisar: imagen congelada.
+                self.proc.terminate()
+
+    def orden(self, msg):
+        if "r" in msg:
+            self.rects = msg["r"]
+            self.historial.append((time.time(), self.rects))
+            self.cambio.set()
+        elif "p" in msg:
+            self.p = msg["p"]
+            if self.p is None:
+                self.x.puntero_oculto(True)
+            else:
+                self.x.mover(*self.p)
+                self.x.puntero_oculto(False)
+        elif "b" in msg:
+            b, abajo = msg["b"]
+            self.x.boton(b, abajo)
+            (self.abajo.add if abajo else self.abajo.discard)(("b", b))
+        elif "k" in msg:
+            k, abajo = msg["k"]
+            self.x.tecla(k, abajo)
+            (self.abajo.add if abajo else self.abajo.discard)(("k", k))
 
     def latido(self):
         SALUD.parent.mkdir(parents=True, exist_ok=True)
         while True:
             if self.conectado:
-                SALUD.write_text(str(time.time()))
+                config.escribir_atomico(SALUD, str(time.time()))
             time.sleep(1)
 
 

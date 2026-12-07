@@ -9,7 +9,8 @@ TimeoutStartSec=infinity
 Environment=DISPLAY=:0
 Environment=XAUTHORITY=%h/.Xauthority
 ExecStart=@REPO@/monitor-fantasma vigilar
-ExecStopPost=-@REPO@/monitor-fantasma off
+# Sin «off» al parar: un reinicio o una caída de la guardia apagaba la salida y Xfce
+# mandaba al laptop las ventanas que estaban en el fantasma. Para quitarlo: monitor-fantasma off.
 Restart=always
 RestartSec=3
 

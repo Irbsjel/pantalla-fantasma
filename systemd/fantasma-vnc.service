@@ -16,13 +16,18 @@ ExecStartPre=/bin/sh -c 'for i in $$(seq 1 120); do xrandr --listmonitors 2>/dev
 # ("Rect too big: 65535x65528") y el visor de M2 se desconecta (~1 vez por minuto); además,
 # con -allow se congela al rechazar conexiones. Medido: con hilos 30 cuadros/s e inestable,
 # sin hilos 26–28 cuadros/s y 0 errores. Quién entra lo filtra el firewall; -nolookup sin DNS.
+# La forma del cursor XFixes puede dañar el flujo RFB (Unknown encoding en TigerVNC).
+# El visor recibe una flecha válida y Fantasma mueve localmente el cursor de M2.
 # -nowf: sin esto x11vnc manda solo el contorno mientras se arrastra una ventana.
 # -noscr: el atajo de scroll deja restos al mover ventanas.
-# -wait/-defer 2 -nonap: con 8/8 llegaban 4 actualizaciones/s.
+# -wait/-defer 2 (con -nap por defecto para no saturar Xorg cuando el fantasma está quieto).
 # Sin compositor en M1: con picom x11vnc caía a 1.6 actualizaciones/s.
-ExecStart=/usr/bin/x11vnc -display :0 -auth %h/.Xauthority -clip ${FANTASMA_W}x${FANTASMA_H}+${LOCAL_W}+0 -listen ${VNC_ESCUCHA} -nolookup -noipv6 -rfbport 5904 -rfbauth ${VNC_PASSWD_SERVIDOR} -forever -shared -viewonly -cursor most -nocursorpos -wait 2 -defer 2 -nonap -nowf -noscr -quiet
+ExecStart=/usr/bin/x11vnc -display :0 -auth %h/.Xauthority -clip ${FANTASMA_W}x${FANTASMA_H}+${LOCAL_W}+0 -listen ${VNC_ESCUCHA} -nolookup -noipv6 -rfbport 5904 -rfbauth ${VNC_PASSWD_SERVIDOR} -forever -shared -viewonly -cursor arrow -noxfixes -nocursorpos -wait 2 -defer 2 -nowf -noscr -quiet
 Restart=always
-RestartSec=3
+RestartSec=1
+# x11vnc atrapa SIGTERM y se queda limpiando X: systemd esperaba 90 s antes de matarlo y M2
+# veía la imagen congelada todo ese tiempo (medido 2026-12-06). A los 2 s, SIGKILL.
+TimeoutStopSec=2
 CPUWeight=40
 MemoryMax=1G
 

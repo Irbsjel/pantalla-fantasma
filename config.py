@@ -4,6 +4,7 @@ La escribe uno a mano a partir de red.env.ejemplo; instalar.sh la exige. Aquí n
 de ninguna máquina: IPs, usuarios, salidas de video y claves viven solo en ese archivo.
 """
 import os
+import socket
 import sys
 from pathlib import Path
 
@@ -47,3 +48,22 @@ PUERTO_PORTAPAPELES = 5908  # M2: portapapeles
 # dañado escribir ahí tardaba más de 3 s y M2 creía que la vista se había caído.
 VIVO = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "pantalla-fantasma"
 VISTA_OK = VIVO / "vista-ok"
+
+
+def vivo_tcp(s, segundos=4):
+    """Detecta un par muerto en ~segundos. Sin esto, si la otra máquina se cae sin cerrar
+    (Wi-Fi, VPN, apagado) el socket parece vivo hasta 15 min: imagen congelada en M2 o el
+    teclado de M1 retenido para M2."""
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+    s.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 2)
+    s.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 1)
+    s.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, max(1, segundos - 2))
+    s.setsockopt(socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, segundos * 1000)
+    return s
+
+
+def escribir_atomico(ruta, texto):
+    """Quien lee nunca ve el archivo vacío (write_text trunca y luego escribe)."""
+    tmp = ruta.with_name(ruta.name + ".tmp")
+    tmp.write_text(texto)
+    os.replace(tmp, ruta)

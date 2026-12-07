@@ -34,10 +34,14 @@ VISTA_OK = config.VISTA_OK
 
 def vista_viva():
     """Sin la vista de M2 conectada a M1, mandar el mouse de M2 a M1 dejaría a M2 sin control."""
-    try:
-        return time.time() - float(VISTA_OK.read_text()) < 3
-    except (OSError, ValueError):
-        return False
+    for _ in range(3):  # la vista escribe atómico, pero una versión vieja podía dejarlo vacío
+        try:
+            return time.time() - float(VISTA_OK.read_text()) < 5
+        except ValueError:
+            time.sleep(0.05)
+        except OSError:
+            return False
+    return False
 NO_ENTRADA = re.compile(r"XTEST|Power Button|Sleep Button|Video Bus|WMI hotkeys", re.I)
 
 XI_RawKeyPress, XI_RawKeyRelease, XI_RawButtonPress, XI_RawButtonRelease, XI_RawMotion = 13, 14, 15, 16, 17
@@ -49,6 +53,9 @@ def log(*a):
 
 
 # ---------------------------------------------------------------- xinput
+_TIPOS = {}  # (id, nombre) -> 'pointer'|'keyboard': en M2 todos están flotados y se consultaba cada 3 s
+
+
 def fisicos():
     """[(id, 'pointer'|'keyboard', acoplado)] de los dispositivos físicos de entrada."""
     out = subprocess.run(["xinput", "list", "--short"], capture_output=True, text=True).stdout
@@ -58,9 +65,14 @@ def fisicos():
         if not m or NO_ENTRADA.search(m.group(1)):
             continue
         tipo = m.group(4)
-        if tipo is None:  # flotante: saber su tipo por XI
-            info = subprocess.run(["xinput", "list", m.group(2)], capture_output=True, text=True).stdout
-            tipo = "keyboard" if "Keycode" in info and "Button" not in info else "pointer"
+        if tipo is None:  # flotante: saber su tipo por XI (una vez por dispositivo)
+            clave = (m.group(2), m.group(1))
+            tipo = _TIPOS.get(clave)
+            if tipo is None:
+                info = subprocess.run(["xinput", "list", m.group(2)], capture_output=True, text=True).stdout
+                tipo = _TIPOS[clave] = "keyboard" if "Keycode" in info and "Button" not in info else "pointer"
+        else:
+            _TIPOS[(m.group(2), m.group(1))] = tipo
         res.append((int(m.group(2)), tipo, m.group(4) is not None))
     return res
 
@@ -182,6 +194,7 @@ def modo_m2():
                 try:
                     s = socket.create_connection(M1_ESCUCHA, timeout=2)
                     s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                    config.vivo_tcp(s)
                     s.settimeout(2)
                     s.sendall((CLAVE + "\n").encode())
                     if not s.recv(3).startswith(b"ok"):  # el kernel acepta aunque M1 esté congelado
@@ -294,7 +307,7 @@ class ArbitroM1:
         self.dueno = None  # 'm1' | 'm2'
         self.ultimo = {"m1": 0.0, "m2": 0.0}
         self.locales = {i for i, _t, _a in fisicos()}
-        self.locales_abajo = set()
+        self.locales_abajo = {}  # (tipo, código) -> cuándo se apretó
         self.flotados = False
         self.lock = threading.Lock()
 
@@ -305,7 +318,12 @@ class ArbitroM1:
             otro = "m2" if quien == "m1" else "m1"
             libre = self.dueno != otro or ahora - self.ultimo[otro] > SUELTA
             if quien == "m2" and self.locales_abajo:
-                libre = False  # M1 tiene una tecla o botón abajo
+                # Una suelta perdida (p. ej. durante un grab) dejaba a M2 sin mando para siempre.
+                for k, t in list(self.locales_abajo.items()):
+                    if ahora - t > 10:
+                        del self.locales_abajo[k]
+                if self.locales_abajo:
+                    libre = False  # M1 tiene una tecla o botón abajo
             if not libre:
                 return False
             if self.dueno != quien:
@@ -326,7 +344,10 @@ class ArbitroM1:
                     self.locales = {i for i, _t, _a in fisicos()}  # mouse enchufado después
                 continue
             if tipo in ("b", "k"):
-                (self.locales_abajo.add if dato[1] else self.locales_abajo.discard)((tipo, dato[0]))
+                if dato[1]:
+                    self.locales_abajo[(tipo, dato[0])] = time.time()
+                else:
+                    self.locales_abajo.pop((tipo, dato[0]), None)
             if not self.flotados:
                 self.tomar("m1")
 
@@ -346,6 +367,7 @@ class ArbitroM1:
 
     def atender(self, con, origen):
         con.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        config.vivo_tcp(con)
         f = con.makefile("r")
         if f.readline().strip() != CLAVE:
             log("rechazado", origen)

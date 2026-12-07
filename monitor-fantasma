@@ -1,9 +1,9 @@
 #!/bin/sh
 # M1: crea (o quita) el monitor fantasma a la derecha de la pantalla del laptop.
 # Lo que se arrastra ahí sigue corriendo en M1 y M2 lo muestra a pantalla completa.
-# Uso: monitor-fantasma [on|off|vigilar]
-#   vigilar: espera a que exista la sesión gráfica y vuelve a crear el monitor si
-#            Xfce lo quita (al iniciar sesión o al cambiar pantallas).
+# Uso: monitor-fantasma [on|off|vigilar|reponer]
+#   vigilar: vuelve a crear el monitor si Xfce lo quita, y lo regresa a la derecha si
+#            queda en espejo (+0+0): eso agrandaba el escritorio de M1 y congelaba la vista.
 CONF="$HOME/.config/pantalla-fantasma/red.env"
 [ -r "$CONF" ] || { echo "falta $CONF (ver red.env.ejemplo)" >&2; exit 1; }
 . "$CONF"
@@ -11,12 +11,16 @@ SALIDA=$SALIDA_FANTASMA; W=$FANTASMA_W; H=$FANTASMA_H
 MODO="${W}x${H}_60.00"
 if [ "${1:-on}" = off ]; then xrandr --output "$SALIDA" --off; exit; fi
 if [ "$1" = vigilar ]; then
-  while :; do
-    if xrandr >/dev/null 2>&1 && ! xrandr --listmonitors | grep -q "$SALIDA"; then
-      "$0" on
-    fi
-    sleep 5
-  done
+  # Sin `xrandr` en bucle: cada llamada hace que Xorg relea el EDID del laptop (tirones en el
+  # video). randr_actual lee la configuración vigente sin sondear el hardware.
+  exec python3 "$(dirname "$(readlink -f "$0")")/randr_actual.py" --guardia \
+    "$SALIDA" "$SALIDA_LOCAL" "$W" "$H" "$0" reponer
+fi
+if [ "$1" = reponer ]; then
+  "$0" on
+  # x11vnc recorta el fantasma con coordenadas fijas: tras mover la salida se reinicia.
+  systemctl --user try-restart fantasma-vnc.service
+  exit 0
 fi
 xrandr | grep -q "^   $MODO" || xrandr --newmode $(cvt $W $H 60 | tail -1 | sed 's/^Modeline //; s/"//g') 2>/dev/null
 xrandr --addmode "$SALIDA" "$MODO" 2>/dev/null
@@ -34,4 +38,4 @@ if [ "$(xfconf-query -c xfwm4 -p /general/use_compositing 2>/dev/null)" = true ]
   xfconf-query -c xfwm4 -p /general/use_compositing -s false; sleep 1
   xfconf-query -c xfwm4 -p /general/use_compositing -s true
 fi
-xrandr --listmonitors | grep -q "$SALIDA" && echo "monitor fantasma $SALIDA ${W}x$H listo"
+xrandr --current | grep -q "^$SALIDA connected [0-9]" && echo "monitor fantasma $SALIDA ${W}x$H listo"
